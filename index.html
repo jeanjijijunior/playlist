@@ -48,7 +48,14 @@ header h1 span{color:var(--acc)}
 .cut .pair{display:flex;gap:4px}
 .cut input{min-height:40px}
 .cut button{min-height:40px;font-size:14px}
-.list-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.list-head{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.list-head .btns{display:flex;gap:8px;flex-wrap:wrap}
+#saveState{margin:6px 0 0}
+#saveState.warn{color:#ffb36b}
+.banner{margin-top:12px;padding:12px;border-radius:12px;background:#251a33;border:1px solid var(--acc);display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+.banner p{margin:0;flex:1 1 200px}
+#linkBox{margin-top:10px;display:none}
+#linkBox.show{display:block}
 .empty{color:var(--mute);text-align:center;padding:24px 8px}
 details{margin-top:12px;color:var(--mute);font-size:14px}
 summary{cursor:pointer;min-height:32px}
@@ -104,8 +111,17 @@ summary{cursor:pointer;min-height:32px}
   <section class="card" style="grid-column:1/-1">
     <div class="list-head">
       <h2 style="font-size:22px">Playlist</h2>
-      <button id="clear" type="button">Clear all</button>
+      <div class="btns">
+        <button id="mkLink" type="button">🔗 Save my playlist link</button>
+        <button id="clear" type="button">Clear all</button>
+      </div>
     </div>
+    <p id="saveState" class="hint"></p>
+    <div id="linkBox">
+      <p class="hint">This link holds your whole playlist. Bookmark it, add it to your Home Screen, or send it to yourself. Open it on any phone or computer to get your playlist back.</p>
+      <div class="row"><input id="linkOut" readonly><button id="copyLink" type="button" class="main">Copy</button></div>
+    </div>
+    <div id="incoming"></div>
     <ul id="list"></ul>
   </section>
 </div>
@@ -116,7 +132,8 @@ summary{cursor:pointer;min-height:32px}
 const $ = id => document.getElementById(id);
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
-const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+let storageOK = true;
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)); storageOK = localStorage.getItem(k) === JSON.stringify(v) } catch { storageOK = false } };
 
 let songs = load('pl.songs', []);
 let mode = load('pl.mode', 'all');      // all | one
@@ -168,7 +185,7 @@ async function addSong(id, title, start = 0, end = null){
   if (cur === -1) playIndex(songs.length - 1, false);
 }
 
-function persist(){ save('pl.songs', songs) }
+let persist = () => save('pl.songs', songs);
 
 let editing = -1;
 const range = s => (s.start || s.end) ? `✂ ${fmt(s.start || 0)} → ${s.end ? fmt(s.end) : 'end'}` : '';
@@ -387,6 +404,8 @@ $('results').onclick = e => {
 $('lform').onsubmit = e => {
   e.preventDefault();
   const raw = $('link').value.split(/[\s,]+/).filter(Boolean);
+  const pl = raw.map(x => x.match(/#pl=([\w-]+)/)).find(Boolean);
+  if (pl) { $('link').value = ''; location.hash = 'pl=' + pl[1]; return }
   if (raw.some(x => /youtube\.com\/clip\//.test(x))) flash(clipMsg);
   const lines = raw.map(parseLink).filter(Boolean);
   if (!lines.length) { if (!raw.some(x => /\/clip\//.test(x))) flash('That doesn’t look like a YouTube link'); return }
@@ -397,8 +416,65 @@ $('lform').onsubmit = e => {
 $('key').value = key;
 $('saveKey').onclick = () => { key = $('key').value.trim(); save('pl.key', key); showHint(); $('keyMsg').textContent = key ? 'Key saved ✓ — tap Test to check it.' : 'Key removed' };
 
+// ---- Keep the playlist: a link that contains it ----
+const b64e = str => btoa(String.fromCharCode(...new TextEncoder().encode(str))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
+const b64d = s => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/')), c => c.charCodeAt(0)));
+const pack = list => b64e(JSON.stringify(list.map(s => [s.id, s.start || 0, s.end || 0, s.title])));
+function unpack(code){
+  try {
+    return JSON.parse(b64d(code)).filter(a => /^[\w-]{11}$/.test(a[0])).map(a => ({ id: a[0], start: +a[1] || 0, end: +a[2] || null, title: String(a[3] || 'YouTube video ' + a[0]) }));
+  } catch { return null }
+}
+const pageURL = () => location.href.split('#')[0];
+const linkFor = list => pageURL() + '#pl=' + pack(list);
+
+function showSaveState(){
+  const el = $('saveState');
+  if (!songs.length) { el.textContent = ''; return }
+  el.className = storageOK ? 'hint' : 'hint warn';
+  el.textContent = storageOK
+    ? '✓ Saved in this browser. To keep it everywhere (or if you use private browsing), tap “Save my playlist link”.'
+    : '⚠ This browser is not saving your playlist (private browsing or an app’s built-in browser?). Tap “Save my playlist link” and bookmark it.';
+}
+
+const _persist = persist;
+persist = () => { _persist(); showSaveState(); if ($('linkBox').classList.contains('show')) $('linkOut').value = linkFor(songs) };
+
+$('mkLink').onclick = () => {
+  if (!songs.length) { flash('Add some songs first'); return }
+  $('linkOut').value = linkFor(songs);
+  $('linkBox').classList.add('show');
+  try { history.replaceState(null, '', '#pl=' + pack(songs)) } catch {}
+  $('linkOut').select();
+};
+$('copyLink').onclick = async () => {
+  try { await navigator.clipboard.writeText($('linkOut').value); $('copyLink').textContent = 'Copied ✓' }
+  catch { $('linkOut').select(); $('copyLink').textContent = 'Select & copy' }
+  setTimeout(() => $('copyLink').textContent = 'Copy', 2000);
+};
+
+// Opening a playlist link: load it (or ask, if there's already a different playlist here)
+function openFromHash(){
+  const m = location.hash.match(/#pl=([\w-]+)/);
+  if (!m) return;
+  const list = unpack(m[1]);
+  if (!list || !list.length) return;
+  const same = list.length === songs.length && list.every((s, i) => s.id === songs[i].id && (s.start || 0) === (songs[i].start || 0));
+  if (same) return;
+  if (!songs.length) { songs = list; persist(); render(); playIndex(0, false); return }
+  $('incoming').innerHTML = `<div class="banner"><p>This link has a playlist of ${list.length} song${list.length > 1 ? 's' : ''}. What do you want to do?</p>
+    <button id="useLink" class="main" type="button">Use it</button><button id="mergeLink" type="button">Add to mine</button><button id="ignoreLink" type="button">Keep mine</button></div>`;
+  $('useLink').onclick = () => { songs = list; cur = -1; persist(); render(); playIndex(0, false); $('incoming').innerHTML = '' };
+  $('mergeLink').onclick = () => { list.forEach(s => { if (!songs.some(x => x.id === s.id && (x.start || 0) === s.start)) songs.push(s) }); persist(); render(); $('incoming').innerHTML = '' };
+  $('ignoreLink').onclick = () => { $('incoming').innerHTML = '' };
+}
+addEventListener('hashchange', openFromHash);
+
+save('pl.songs', songs);
 showHint();
 render();
+openFromHash();
+showSaveState();
 }
 </script>
 </body>
