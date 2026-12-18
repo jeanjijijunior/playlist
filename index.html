@@ -42,6 +42,12 @@ header h1 span{color:var(--acc)}
 .item .acts button{min-height:36px;min-width:36px;padding:0 8px;font-size:14px}
 .item.playing{border-color:var(--acc);background:#251a33}
 .item.playing .t{color:var(--acc)}
+.badge{display:inline-block;margin-top:4px;font-size:12px;color:var(--mute);background:#0f0d1c;border:1px solid var(--line);border-radius:999px;padding:1px 8px}
+.cut{grid-column:1/-1;display:flex;flex-wrap:wrap;gap:8px;align-items:end;padding:10px;border-radius:12px;background:#0f0d1c;border:1px solid var(--line)}
+.cut label{display:grid;gap:4px;font-size:13px;color:var(--mute);flex:1 1 120px}
+.cut .pair{display:flex;gap:4px}
+.cut input{min-height:40px}
+.cut button{min-height:40px;font-size:14px}
 .list-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
 .empty{color:var(--mute);text-align:center;padding:24px 8px}
 details{margin-top:12px;color:var(--mute);font-size:14px}
@@ -120,12 +126,31 @@ let cur = -1, player = null, ready = false, playing = false, pendingPlay = null;
 
 const thumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
 
-function idFrom(text){
-  text = text.trim();
-  if (/^[\w-]{11}$/.test(text)) return text;
-  const m = text.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);
-  return m ? m[1] : null;
+// "90", "90s", "1m30s", "1h2m3s", "1:30", "1:02:03" → seconds
+function toSec(t){
+  if (t == null) return null;
+  t = String(t).trim().toLowerCase();
+  if (!t) return null;
+  if (/^\d+(\.\d+)?s?$/.test(t)) return Math.floor(parseFloat(t));
+  if (/^\d+(:\d{1,2}){1,2}$/.test(t)) return t.split(':').reduce((a, n) => a * 60 + +n, 0);
+  const m = t.match(/^(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?$/);
+  if (m && (m[1] || m[2] || m[3])) return (+m[1] || 0) * 3600 + (+m[2] || 0) * 60 + (+m[3] || 0);
+  return NaN;
 }
+const fmt = s => { s = Math.floor(s); const h = Math.floor(s / 3600), m = Math.floor(s % 3600 / 60), x = String(s % 60).padStart(2, '0'); return h ? `${h}:${String(m).padStart(2, '0')}:${x}` : `${m}:${x}` };
+
+// Reads a link or ID → {id, start, end}. Understands ?t=, &start=, &end=
+function parseLink(text){
+  text = text.trim();
+  if (/^[\w-]{11}$/.test(text)) return { id: text, start: 0, end: null };
+  const m = text.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);
+  if (!m) return null;
+  const q = (name) => { const r = text.match(new RegExp('[?&#]' + name + '=([^&#\\s]+)')); return r ? toSec(decodeURIComponent(r[1])) : null };
+  const start = q('t') ?? q('start') ?? 0;
+  const end = q('end');
+  return { id: m[1], start: Number.isFinite(start) ? start : 0, end: Number.isFinite(end) && end > start ? end : null };
+}
+const idFrom = text => parseLink(text)?.id || null;
 
 async function titleFor(id){
   try {
@@ -135,9 +160,9 @@ async function titleFor(id){
   } catch { return 'YouTube video ' + id }
 }
 
-async function addSong(id, title){
-  if (songs.some(s => s.id === id)) { flash('Already in your playlist'); return }
-  songs.push({ id, title: title || await titleFor(id) });
+async function addSong(id, title, start = 0, end = null){
+  if (songs.some(s => s.id === id && (s.start || 0) === start)) { flash('Already in your playlist'); return }
+  songs.push({ id, title: title || await titleFor(id), start, end });
   persist(); render();
   flash('Added ✓');
   if (cur === -1) playIndex(songs.length - 1, false);
@@ -145,17 +170,29 @@ async function addSong(id, title){
 
 function persist(){ save('pl.songs', songs) }
 
+let editing = -1;
+const range = s => (s.start || s.end) ? `✂ ${fmt(s.start || 0)} → ${s.end ? fmt(s.end) : 'end'}` : '';
+
 function render(){
+  const draft = $('cs') ? { s: $('cs').value, e: $('ce').value, f: document.activeElement?.id } : null;
   $('count').textContent = songs.length ? `${songs.length} song${songs.length > 1 ? 's' : ''}` : '';
   $('list').innerHTML = songs.length ? songs.map((s, i) => `
     <li class="item ${i === cur ? 'playing' : ''}">
       <img src="${thumb(esc(s.id))}" alt="" loading="lazy">
-      <div class="t" data-play="${i}">${i === cur && playing ? '♪ ' : ''}${esc(s.title)}</div>
+      <div class="t" data-play="${i}">${i === cur && playing ? '♪ ' : ''}${esc(s.title)}${range(s) ? `<br><span class="badge">${range(s)}</span>` : ''}</div>
       <div class="acts">
+        <button data-cut="${i}" aria-label="Set start and end time" class="${i === editing ? 'on' : ''}">✂</button>
         <button data-up="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
         <button data-down="${i}" aria-label="Move down" ${i === songs.length - 1 ? 'disabled' : ''}>↓</button>
         <button data-del="${i}" aria-label="Remove">✕</button>
       </div>
+      ${i === editing ? `<div class="cut">
+        <label>Start (e.g. 1:30)<span class="pair"><input id="cs" inputmode="numeric" placeholder="0:00" value="${s.start ? fmt(s.start) : ''}"><button type="button" data-now="cs">Now</button></span></label>
+        <label>End (empty = to the end)<span class="pair"><input id="ce" inputmode="numeric" placeholder="end" value="${s.end ? fmt(s.end) : ''}"><button type="button" data-now="ce">Now</button></span></label>
+        <button type="button" class="main" data-savecut="${i}">Save</button>
+        <button type="button" data-resetcut="${i}">Full song</button>
+        <span id="cutMsg" class="hint" style="flex-basis:100%;margin:0">“Now” uses the time the player is at — play this song first.</span>
+      </div>` : ''}
     </li>`).join('') : '<li class="empty">Your playlist is empty. Search or paste a link above.</li>';
   const s = songs[cur];
   $('now').textContent = s ? s.title : 'Nothing playing';
@@ -163,15 +200,19 @@ function render(){
   $('loopAll').classList.toggle('on', mode === 'all');
   $('loopOne').classList.toggle('on', mode === 'one');
   $('shuffle').classList.toggle('on', shuffle);
-  $('now-sub').textContent = (mode === 'one' ? 'Repeating this song' : 'Looping the whole playlist') + (shuffle ? ' · shuffle on' : '');
+  $('now-sub').textContent = (mode === 'one' ? 'Repeating this song' : 'Looping the whole playlist') + (shuffle ? ' · shuffle on' : '') + (s && range(s) ? ' · ' + range(s) : '');
+  if (draft && $('cs')) { $('cs').value = draft.s; $('ce').value = draft.e; if (draft.f && $(draft.f)) $(draft.f).focus() }
 }
 
 function playIndex(i, autoplay = true){
   if (!songs.length) return;
   cur = (i + songs.length) % songs.length;
-  const id = songs[cur].id;
-  if (ready) autoplay ? player.loadVideoById(id) : player.cueVideoById(id);
-  else pendingPlay = { id, autoplay };
+  const s = songs[cur];
+  const opts = { videoId: s.id, startSeconds: s.start || 0 };
+  if (s.end) opts.endSeconds = s.end;
+  ending = false;
+  if (ready) autoplay ? player.loadVideoById(opts) : player.cueVideoById(opts);
+  else pendingPlay = { opts, autoplay };
   render();
 }
 
@@ -183,8 +224,11 @@ function nextIndex(dir = 1){
   return cur + dir;  // wraps around via modulo → loops the playlist
 }
 
+let ending = false;
 function onEnd(){
-  if (mode === 'one') { player.seekTo(0); player.playVideo(); return }
+  if (ending) return;
+  ending = true;
+  if (mode === 'one') { player.seekTo(songs[cur]?.start || 0, true); player.playVideo(); setTimeout(() => ending = false, 800); return }
   playIndex(nextIndex(1));
 }
 
@@ -196,7 +240,7 @@ window.onYouTubeIframeAPIReady = () => {
     events: {
       onReady: () => {
         ready = true;
-        if (pendingPlay) { pendingPlay.autoplay ? player.loadVideoById(pendingPlay.id) : player.cueVideoById(pendingPlay.id); pendingPlay = null }
+        if (pendingPlay) { pendingPlay.autoplay ? player.loadVideoById(pendingPlay.opts) : player.cueVideoById(pendingPlay.opts); pendingPlay = null }
       },
       onStateChange: e => {
         if (e.data === YT.PlayerState.ENDED) onEnd();
@@ -209,6 +253,13 @@ window.onYouTubeIframeAPIReady = () => {
 };
 const tag = document.createElement('script');
 tag.src = 'https://www.youtube.com/iframe_api';
+
+// Watch for the cut's end time (the player alone doesn't always stop exactly there)
+const ticker = setInterval(() => {
+  const s = songs[cur];
+  if (!ready || !playing || !s?.end || ending) return;
+  if (player.getCurrentTime() >= s.end - 0.25) onEnd();
+}, 250);
 document.head.appendChild(tag);
 
 // Controls
@@ -235,15 +286,34 @@ $('clear').onclick = () => {
 };
 
 $('list').onclick = e => {
-  const t = e.target.closest('[data-play],[data-up],[data-down],[data-del]');
+  const t = e.target.closest('[data-play],[data-up],[data-down],[data-del],[data-cut],[data-now],[data-savecut],[data-resetcut]');
   if (!t) return;
   const d = t.dataset;
   if (d.play) return playIndex(+d.play);
+  if (d.cut) { editing = editing === +d.cut ? -1 : +d.cut; return render() }
+  if (d.now) {
+    if (editing !== cur || !ready) { $('cutMsg').textContent = 'Play this song first, then tap Now at the moment you want.'; return }
+    $(d.now).value = fmt(player.getCurrentTime()); return;
+  }
+  if (d.savecut || d.resetcut) {
+    const i = +(d.savecut ?? d.resetcut), s = songs[i];
+    let st = 0, en = null;
+    if (d.savecut) {
+      st = toSec($('cs').value) ?? 0; en = toSec($('ce').value);
+      if (!Number.isFinite(st) || (en !== null && !Number.isFinite(en))) { $('cutMsg').textContent = 'Use times like 1:30, 90 or 1m30s.'; return }
+      if (en !== null && en <= st) { $('cutMsg').textContent = 'The end must be after the start.'; return }
+    }
+    s.start = st; s.end = en; editing = -1; persist();
+    if (i === cur) playIndex(i, playing); else render();
+    return;
+  }
   const i = +(d.up ?? d.down ?? d.del);
   const curId = songs[cur]?.id;
+  if (d.up || d.down) editing = -1;
   if (d.up) [songs[i - 1], songs[i]] = [songs[i], songs[i - 1]];
   if (d.down) [songs[i + 1], songs[i]] = [songs[i], songs[i + 1]];
   if (d.del) {
+    editing = -1;
     songs.splice(i, 1);
     if (i === cur) { if (songs.length) playIndex(Math.min(i, songs.length - 1)); else { cur = -1; if (ready) player.stopVideo() } }
   }
@@ -252,6 +322,7 @@ $('list').onclick = e => {
 };
 
 // Search
+const clipMsg = 'YouTube “Clip” links can’t be read here. Use Share → tick “Start at”, or add the song and tap ✂.';
 let flashT;
 function flash(msg){ $('shint').textContent = msg; clearTimeout(flashT); flashT = setTimeout(showHint, 2500) }
 function showHint(){
@@ -262,8 +333,9 @@ $('sform').onsubmit = async e => {
   e.preventDefault();
   const q = $('q').value.trim();
   if (!q) return;
-  const direct = idFrom(q);
-  if (direct) { $('q').value = ''; return addSong(direct) }
+  if (/youtube\.com\/clip\//.test(q)) return flash(clipMsg);
+  const direct = parseLink(q);
+  if (direct) { $('q').value = ''; return addSong(direct.id, null, direct.start, direct.end) }
   if (!key) { window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), '_blank'); return }
   $('results').innerHTML = '<li class="empty">Searching…</li>';
   try {
@@ -314,9 +386,11 @@ $('results').onclick = e => {
 
 $('lform').onsubmit = e => {
   e.preventDefault();
-  const lines = $('link').value.split(/[\s,]+/).map(idFrom).filter(Boolean);
-  if (!lines.length) { flash('That doesn’t look like a YouTube link'); return }
-  lines.forEach(id => addSong(id));
+  const raw = $('link').value.split(/[\s,]+/).filter(Boolean);
+  if (raw.some(x => /youtube\.com\/clip\//.test(x))) flash(clipMsg);
+  const lines = raw.map(parseLink).filter(Boolean);
+  if (!lines.length) { if (!raw.some(x => /\/clip\//.test(x))) flash('That doesn’t look like a YouTube link'); return }
+  lines.forEach(l => addSong(l.id, null, l.start, l.end));
   $('link').value = '';
 };
 
