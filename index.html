@@ -1,0 +1,331 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>My YouTube playlist</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@500;700&family=Inter:wght@400;600&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:dark;--bg:#0d0b14;--panel:#17142a;--line:#2a2545;--ink:#f3f0ff;--mute:#a49dc4;--acc:#ff3d6e;--acc2:#7c5cff}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2{font-family:"Space Grotesk",sans-serif;margin:0;line-height:1.1}
+button,input{font:inherit;color:inherit}
+button{background:var(--panel);border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;cursor:pointer}
+button:hover{border-color:var(--acc2)}
+button:focus-visible,input:focus-visible{outline:2px solid var(--acc);outline-offset:2px}
+button.on{background:var(--acc);border-color:var(--acc);color:#fff}
+button.main{background:var(--acc);border-color:var(--acc);color:#fff;font-weight:600}
+input{background:#0f0d1c;border:1px solid var(--line);border-radius:12px;min-height:44px;padding:0 14px;font-size:16px;width:100%}
+.wrap{max-width:1100px;margin:0 auto;padding:16px}
+header{display:flex;align-items:center;justify-content:space-between;gap:12px;padding:8px 0 16px}
+header h1{font-size:clamp(28px,6vw,44px)}
+header h1 span{color:var(--acc)}
+.grid{display:grid;gap:16px;grid-template-columns:minmax(0,1fr)}
+@media(min-width:900px){.grid{grid-template-columns:minmax(0,1.4fr) minmax(0,1fr)}}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:18px;padding:16px}
+#player-box{aspect-ratio:16/9;background:#000;border-radius:14px;overflow:hidden;display:grid;place-items:center;color:var(--mute)}
+#player-box iframe{width:100%;height:100%;border:0}
+#now{margin:12px 0 4px;font-weight:600;font-size:18px}
+#now-sub{color:var(--mute);font-size:14px}
+.ctrls{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.ctrls button{flex:1 1 auto}
+.row{display:flex;gap:8px;margin-top:10px}
+.row input{flex:1}
+.hint{color:var(--mute);font-size:13px;margin:8px 0 0}
+#results,#list{list-style:none;margin:12px 0 0;padding:0;display:grid;gap:8px}
+.item{display:grid;grid-template-columns:96px minmax(0,1fr) auto;gap:10px;align-items:center;padding:6px;border-radius:12px;border:1px solid transparent}
+.item img{width:96px;aspect-ratio:16/9;object-fit:cover;border-radius:8px;background:#000}
+.item .t{font-size:14px;line-height:1.3;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;cursor:pointer}
+.item .acts{display:flex;gap:4px}
+.item .acts button{min-height:36px;min-width:36px;padding:0 8px;font-size:14px}
+.item.playing{border-color:var(--acc);background:#251a33}
+.item.playing .t{color:var(--acc)}
+.list-head{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.empty{color:var(--mute);text-align:center;padding:24px 8px}
+details{margin-top:12px;color:var(--mute);font-size:14px}
+summary{cursor:pointer;min-height:32px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+<header>
+  <h1>My <span>playlist</span></h1>
+  <span id="count" class="hint"></span>
+</header>
+
+<div class="grid">
+  <section class="card">
+    <div id="player-box"><div id="player">Add a song to start ▶</div></div>
+    <div id="now">Nothing playing</div>
+    <div id="now-sub">Loop: whole playlist</div>
+    <div class="ctrls">
+      <button id="prev" aria-label="Previous">⏮ Prev</button>
+      <button id="pp" class="main" aria-label="Play or pause">▶ Play</button>
+      <button id="next" aria-label="Next">Next ⏭</button>
+    </div>
+    <div class="ctrls">
+      <button id="loopAll" class="on">🔁 Loop playlist</button>
+      <button id="loopOne">🔂 Repeat song</button>
+      <button id="shuffle">🔀 Shuffle</button>
+    </div>
+  </section>
+
+  <section class="card">
+    <h2 style="font-size:22px">Add songs</h2>
+    <form id="sform" class="row">
+      <input id="q" type="search" placeholder="Search YouTube (song, artist…)" autocomplete="off">
+      <button class="main" type="submit">Search</button>
+    </form>
+    <p id="shint" class="hint"></p>
+    <ul id="results"></ul>
+
+    <form id="lform" class="row">
+      <input id="link" placeholder="…or paste a YouTube link" autocomplete="off">
+      <button type="submit">Add</button>
+    </form>
+
+    <details>
+      <summary>Search settings (YouTube API key)</summary>
+      <p>To search right inside this page, paste a free YouTube Data API v3 key from Google Cloud Console. Without a key, Search opens YouTube in a new tab and you paste the link back here.</p>
+      <div class="row"><input id="key" placeholder="API key" autocomplete="off"><button id="saveKey" type="button">Save</button><button id="testKey" type="button">Test</button></div>
+      <p id="keyMsg"></p>
+    </details>
+  </section>
+
+  <section class="card" style="grid-column:1/-1">
+    <div class="list-head">
+      <h2 style="font-size:22px">Playlist</h2>
+      <button id="clear" type="button">Clear all</button>
+    </div>
+    <ul id="list"></ul>
+  </section>
+</div>
+</div>
+
+<script>
+{
+const $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const load = (k, d) => { try { return JSON.parse(localStorage.getItem(k)) ?? d } catch { return d } };
+const save = (k, v) => { try { localStorage.setItem(k, JSON.stringify(v)) } catch {} };
+
+let songs = load('pl.songs', []);
+let mode = load('pl.mode', 'all');      // all | one
+let shuffle = load('pl.shuffle', false);
+let key = load('pl.key', '');
+let cur = -1, player = null, ready = false, playing = false, pendingPlay = null;
+
+const thumb = id => `https://i.ytimg.com/vi/${id}/mqdefault.jpg`;
+
+function idFrom(text){
+  text = text.trim();
+  if (/^[\w-]{11}$/.test(text)) return text;
+  const m = text.match(/(?:v=|youtu\.be\/|shorts\/|embed\/|live\/)([\w-]{11})/);
+  return m ? m[1] : null;
+}
+
+async function titleFor(id){
+  try {
+    const r = await fetch('https://noembed.com/embed?url=' + encodeURIComponent('https://www.youtube.com/watch?v=' + id));
+    const j = await r.json();
+    return j.title || 'YouTube video ' + id;
+  } catch { return 'YouTube video ' + id }
+}
+
+async function addSong(id, title){
+  if (songs.some(s => s.id === id)) { flash('Already in your playlist'); return }
+  songs.push({ id, title: title || await titleFor(id) });
+  persist(); render();
+  flash('Added ✓');
+  if (cur === -1) playIndex(songs.length - 1, false);
+}
+
+function persist(){ save('pl.songs', songs) }
+
+function render(){
+  $('count').textContent = songs.length ? `${songs.length} song${songs.length > 1 ? 's' : ''}` : '';
+  $('list').innerHTML = songs.length ? songs.map((s, i) => `
+    <li class="item ${i === cur ? 'playing' : ''}">
+      <img src="${thumb(esc(s.id))}" alt="" loading="lazy">
+      <div class="t" data-play="${i}">${i === cur && playing ? '♪ ' : ''}${esc(s.title)}</div>
+      <div class="acts">
+        <button data-up="${i}" aria-label="Move up" ${i === 0 ? 'disabled' : ''}>↑</button>
+        <button data-down="${i}" aria-label="Move down" ${i === songs.length - 1 ? 'disabled' : ''}>↓</button>
+        <button data-del="${i}" aria-label="Remove">✕</button>
+      </div>
+    </li>`).join('') : '<li class="empty">Your playlist is empty. Search or paste a link above.</li>';
+  const s = songs[cur];
+  $('now').textContent = s ? s.title : 'Nothing playing';
+  $('pp').textContent = playing ? '⏸ Pause' : '▶ Play';
+  $('loopAll').classList.toggle('on', mode === 'all');
+  $('loopOne').classList.toggle('on', mode === 'one');
+  $('shuffle').classList.toggle('on', shuffle);
+  $('now-sub').textContent = (mode === 'one' ? 'Repeating this song' : 'Looping the whole playlist') + (shuffle ? ' · shuffle on' : '');
+}
+
+function playIndex(i, autoplay = true){
+  if (!songs.length) return;
+  cur = (i + songs.length) % songs.length;
+  const id = songs[cur].id;
+  if (ready) autoplay ? player.loadVideoById(id) : player.cueVideoById(id);
+  else pendingPlay = { id, autoplay };
+  render();
+}
+
+function nextIndex(dir = 1){
+  if (shuffle && songs.length > 1){
+    let n; do { n = Math.floor(Math.random() * songs.length) } while (n === cur);
+    return n;
+  }
+  return cur + dir;  // wraps around via modulo → loops the playlist
+}
+
+function onEnd(){
+  if (mode === 'one') { player.seekTo(0); player.playVideo(); return }
+  playIndex(nextIndex(1));
+}
+
+// YouTube IFrame API
+window.onYouTubeIframeAPIReady = () => {
+  player = new YT.Player('player', {
+    width: '100%', height: '100%',
+    playerVars: { playsinline: 1, rel: 0 },
+    events: {
+      onReady: () => {
+        ready = true;
+        if (pendingPlay) { pendingPlay.autoplay ? player.loadVideoById(pendingPlay.id) : player.cueVideoById(pendingPlay.id); pendingPlay = null }
+      },
+      onStateChange: e => {
+        if (e.data === YT.PlayerState.ENDED) onEnd();
+        playing = e.data === YT.PlayerState.PLAYING;
+        render();
+      },
+      onError: () => { flash('This video can’t be embedded — skipping'); setTimeout(() => playIndex(nextIndex(1)), 1200) }
+    }
+  });
+};
+const tag = document.createElement('script');
+tag.src = 'https://www.youtube.com/iframe_api';
+document.head.appendChild(tag);
+
+// Controls
+$('pp').onclick = () => {
+  if (!songs.length) return;
+  if (cur === -1) return playIndex(0);
+  if (!ready) return;
+  playing ? player.pauseVideo() : player.playVideo();
+};
+$('next').onclick = () => playIndex(nextIndex(1));
+$('prev').onclick = () => playIndex(shuffle ? nextIndex() : cur - 1);
+$('loopAll').onclick = () => { mode = 'all'; save('pl.mode', mode); render() };
+$('loopOne').onclick = () => { mode = 'one'; save('pl.mode', mode); render() };
+$('shuffle').onclick = () => { shuffle = !shuffle; save('pl.shuffle', shuffle); render() };
+$('clear').onclick = () => {
+  if (!songs.length) return;
+  if ($('clear').dataset.sure) {
+    songs = []; cur = -1; persist(); if (ready) player.stopVideo(); playing = false; render();
+    $('clear').textContent = 'Clear all'; delete $('clear').dataset.sure;
+  } else {
+    $('clear').dataset.sure = 1; $('clear').textContent = 'Tap again to clear';
+    setTimeout(() => { $('clear').textContent = 'Clear all'; delete $('clear').dataset.sure }, 3000);
+  }
+};
+
+$('list').onclick = e => {
+  const t = e.target.closest('[data-play],[data-up],[data-down],[data-del]');
+  if (!t) return;
+  const d = t.dataset;
+  if (d.play) return playIndex(+d.play);
+  const i = +(d.up ?? d.down ?? d.del);
+  const curId = songs[cur]?.id;
+  if (d.up) [songs[i - 1], songs[i]] = [songs[i], songs[i - 1]];
+  if (d.down) [songs[i + 1], songs[i]] = [songs[i], songs[i + 1]];
+  if (d.del) {
+    songs.splice(i, 1);
+    if (i === cur) { if (songs.length) playIndex(Math.min(i, songs.length - 1)); else { cur = -1; if (ready) player.stopVideo() } }
+  }
+  if (curId) { const n = songs.findIndex(s => s.id === curId); if (n > -1) cur = n }
+  persist(); render();
+};
+
+// Search
+let flashT;
+function flash(msg){ $('shint').textContent = msg; clearTimeout(flashT); flashT = setTimeout(showHint, 2500) }
+function showHint(){
+  $('shint').textContent = key ? 'Searching inside the page with your API key.' : 'No API key: Search opens YouTube in a new tab — copy the link and paste it below.';
+}
+
+$('sform').onsubmit = async e => {
+  e.preventDefault();
+  const q = $('q').value.trim();
+  if (!q) return;
+  const direct = idFrom(q);
+  if (direct) { $('q').value = ''; return addSong(direct) }
+  if (!key) { window.open('https://www.youtube.com/results?search_query=' + encodeURIComponent(q), '_blank'); return }
+  $('results').innerHTML = '<li class="empty">Searching…</li>';
+  try {
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&videoEmbeddable=true&maxResults=10&q=${encodeURIComponent(q)}&key=${encodeURIComponent(key)}`);
+    const j = await r.json();
+    if (j.error) throw new Error(j.error.message + ' ' + (j.error.errors?.[0]?.reason || ''));
+    const items = j.items.map(it => ({ id: it.id.videoId, title: new DOMParser().parseFromString(it.snippet.title, 'text/html').body.textContent, ch: it.snippet.channelTitle }));
+    $('results').innerHTML = items.length ? items.map(it => `
+      <li class="item">
+        <img src="${thumb(esc(it.id))}" alt="" loading="lazy">
+        <div class="t">${esc(it.title)}<br><small style="color:var(--mute)">${esc(it.ch)}</small></div>
+        <div class="acts"><button class="main" data-add="${esc(it.id)}" data-title="${esc(it.title)}">＋ Add</button></div>
+      </li>`).join('') : '<li class="empty">No results</li>';
+  } catch (err) {
+    $('results').innerHTML = `<li class="empty">${esc(explain(err.message))}</li>`;
+  }
+};
+
+function explain(msg){
+  const m = String(msg);
+  if (/failed to fetch|load failed|networkerror/i.test(m)) return 'Could not reach YouTube. This page is probably open in a preview, like the file card in the Claude app, which blocks the internet. Open it from your GitHub Pages link in Safari or Chrome.';
+  if (/has not been used|is disabled|accessNotConfigured/i.test(m)) return 'The YouTube Data API v3 is not turned on for this key. In Google Cloud Console, go to APIs & Services → Library → YouTube Data API v3 → Enable. Then wait 2–5 minutes.';
+  if (/referer|referrer/i.test(m)) return 'Your key only allows certain websites. In Google Cloud Console → Credentials → your key, add your site under Website restrictions (e.g. https://YOURNAME.github.io/*) or set it to None for now.';
+  if (/API key not valid|keyInvalid|invalid/i.test(m)) return 'Google says the key is not valid. Copy it again with no spaces, then tap Save.';
+  if (/quota/i.test(m)) return 'Daily search limit reached (about 100 searches a day on the free quota). It resets at midnight Pacific time.';
+  if (/blocked|restricted|API_KEY_SERVICE_BLOCKED/i.test(m)) return 'This key is limited to other APIs. In Credentials → your key → API restrictions, add YouTube Data API v3.';
+  return 'Search failed: ' + m;
+}
+
+$('testKey').onclick = async () => {
+  key = $('key').value.trim(); save('pl.key', key);
+  if (!key) { $('keyMsg').textContent = 'Paste a key first.'; return }
+  $('keyMsg').textContent = 'Testing…';
+  try {
+    const r = await fetch(`https://www.googleapis.com/youtube/v3/search?part=snippet&type=video&maxResults=1&q=music&key=${encodeURIComponent(key)}`);
+    const j = await r.json();
+    if (j.error) throw new Error(j.error.message + ' ' + (j.error.errors?.[0]?.reason || ''));
+    $('keyMsg').textContent = '✓ Key works. Search away!';
+  } catch (err) { $('keyMsg').textContent = '✕ ' + explain(err.message) }
+  showHint();
+};
+$('results').onclick = e => {
+  const b = e.target.closest('[data-add]');
+  if (!b) return;
+  addSong(b.dataset.add, b.dataset.title);
+  b.textContent = '✓'; b.disabled = true;
+};
+
+$('lform').onsubmit = e => {
+  e.preventDefault();
+  const lines = $('link').value.split(/[\s,]+/).map(idFrom).filter(Boolean);
+  if (!lines.length) { flash('That doesn’t look like a YouTube link'); return }
+  lines.forEach(id => addSong(id));
+  $('link').value = '';
+};
+
+$('key').value = key;
+$('saveKey').onclick = () => { key = $('key').value.trim(); save('pl.key', key); showHint(); $('keyMsg').textContent = key ? 'Key saved ✓ — tap Test to check it.' : 'Key removed' };
+
+showHint();
+render();
+}
+</script>
+</body>
+</html>
